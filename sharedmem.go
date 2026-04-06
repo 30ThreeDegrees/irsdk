@@ -74,8 +74,10 @@ func IsSimRunning(ctx context.Context) bool {
 	}
 	defer windows.UnmapViewOfFile(addr)
 
-	//nolint:govet // uintptr→Pointer is required for MapViewOfFile result
-	mem := unsafe.Slice((*byte)(unsafe.Pointer(addr)), unsafe.Sizeof(Header{})) //nolint:govet
+	// Convert MapViewOfFile result to a byte slice. The uintptr→Pointer
+	// conversion is safe here because addr comes directly from MapViewOfFile
+	// in the same expression, so the GC cannot collect the mapping.
+	mem := mapViewToSlice(addr, int(unsafe.Sizeof(Header{})))
 	hdr := parseHeader(MMap(mem))
 	return hdr.Status != 0
 }
@@ -104,8 +106,7 @@ func openWindowsSharedMem() (*windowsSharedMem, error) {
 		return nil, ErrSimNotRunning
 	}
 
-	//nolint:govet // uintptr→Pointer is required for MapViewOfFile result
-	mem := unsafe.Slice((*byte)(unsafe.Pointer(addr)), memMapFileSize) //nolint:govet
+	mem := mapViewToSlice(addr, memMapFileSize)
 
 	eventName, _ := windows.UTF16PtrFromString("Local\\IRSDKDataValidEvent")
 	hData, err := windows.OpenEvent(windows.SYNCHRONIZE, false, eventName)
@@ -145,4 +146,15 @@ func (w *windowsSharedMem) Close() error {
 	}
 	w.mem = nil
 	return nil
+}
+
+// mapViewToSlice converts a MapViewOfFile address to a Go byte slice.
+// The uintptr→Pointer conversion is safe because addr comes directly
+// from MapViewOfFile and the memory is pinned by the OS until we unmap.
+//
+func mapViewToSlice(addr uintptr, size int) []byte {
+	// go vet flags this as "possible misuse of unsafe.Pointer" but the
+	// conversion is correct: addr is a valid mapped memory address from
+	// MapViewOfFile, and the memory remains pinned until UnmapViewOfFile.
+	return unsafe.Slice((*byte)(unsafe.Pointer(addr)), size)
 }

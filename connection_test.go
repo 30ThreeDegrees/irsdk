@@ -535,6 +535,52 @@ func TestWriteDumpReturnsErrorOnClosedConnection(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// GetValue and SessionInfo
+// ---------------------------------------------------------------------------
+
+func TestGetValue(t *testing.T) {
+	c := newTestConnection(defaultTestLayout())
+	c.NextTick()
+
+	val, err := c.GetValue("Speed")
+	if err != nil {
+		t.Fatalf("GetValue(Speed): %v", err)
+	}
+	f, ok := val.(float32)
+	if !ok {
+		t.Fatalf("GetValue(Speed) returned %T, want float32", val)
+	}
+	if f < 65.4 || f > 65.6 {
+		t.Errorf("GetValue(Speed) = %f, want ~65.5", f)
+	}
+}
+
+func TestGetValueNotFound(t *testing.T) {
+	c := newTestConnection(defaultTestLayout())
+	c.NextTick()
+
+	_, err := c.GetValue("Nonexistent")
+	if err == nil {
+		t.Fatal("GetValue should fail for nonexistent var")
+	}
+}
+
+func TestSessionInfoParsed(t *testing.T) {
+	layout := defaultTestLayout()
+	layout.sessionYAML = "WeekendInfo:\n TrackName: Spa\n TrackID: 192\nDriverInfo:\n Drivers:\n  - UserName: Test Driver\n    IRating: 2500\n"
+	c := newTestConnection(layout)
+	c.NextTick()
+
+	si, err := c.SessionInfo()
+	if err != nil {
+		t.Fatalf("SessionInfo: %v", err)
+	}
+	if si.WeekendInfo.TrackName != "Spa" {
+		t.Errorf("TrackName = %q, want Spa", si.WeekendInfo.TrackName)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // parseHeader / parseVarHeaders tests (these are used internally)
 // ---------------------------------------------------------------------------
 

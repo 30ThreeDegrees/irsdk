@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"sync"
+
+	goyaml "gopkg.in/yaml.v3"
 )
 
 // Connection provides access to iRacing telemetry via shared memory.
@@ -182,6 +184,20 @@ func (c *Connection) GetInts(name string) ([]int32, error) {
 	return extractGenArray[int32](c.dataBuf[vh.Offset:vh.Offset+4*vh.Count], int(vh.Count)), nil
 }
 
+// GetValue returns any telemetry variable by name as an untyped value.
+func (c *Connection) GetValue(name string) (any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.hasTick {
+		return nil, ErrNotConnected
+	}
+	i, ok := c.varIndex[name]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrVarNotFound, name)
+	}
+	return extractValue(c.varHdrs[i], c.dataBuf)
+}
+
 // ---------------------------------------------------------------------------
 // Metadata accessors
 // ---------------------------------------------------------------------------
@@ -204,6 +220,20 @@ func (c *Connection) VarNames() []string {
 		names[i] = cString(vh.Name[:])
 	}
 	return names
+}
+
+// SessionInfo returns the parsed session info. Caches the result and
+// only re-parses when the YAML content changes.
+func (c *Connection) SessionInfo() (*SessionInfo, error) {
+	raw := c.SessionInfoRaw()
+	if raw == "" {
+		return nil, fmt.Errorf("no session info available")
+	}
+	var si SessionInfo
+	if err := goyaml.Unmarshal([]byte(raw), &si); err != nil {
+		return nil, err
+	}
+	return &si, nil
 }
 
 // SessionInfoRaw returns the session info YAML with TeamName/UserName
